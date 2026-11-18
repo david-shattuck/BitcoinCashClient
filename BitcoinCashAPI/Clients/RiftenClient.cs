@@ -31,8 +31,10 @@ namespace BitcoinCash.API.Clients
 
                     tokenBcmr = JsonConvert.DeserializeObject<Bcmr>(json);
 
-                    if (tokenBcmr != null)
-                        AddToCache(cacheKey, tokenBcmr);
+                    if (tokenBcmr == null)
+                        return new Bcmr();
+
+                    AddToCache(cacheKey, tokenBcmr);
                 }
 
                 return tokenBcmr;

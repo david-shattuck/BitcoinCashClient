@@ -9,7 +9,7 @@ namespace BitcoinCash.Models
     /// <summary>
     /// A container for money and the tools to send it
     /// </summary>
-    public class Wallet
+    public partial class Wallet
     {
         /// <summary>
         /// A very large secret number known only by the owner
@@ -109,7 +109,6 @@ namespace BitcoinCash.Models
         {
             VerifyUtxos();
             VerifySends();
-            await SetBaseFee();
             await SetSendSats();
             SetDevDonation();
             SetAddress();
@@ -117,13 +116,34 @@ namespace BitcoinCash.Models
             SetTotalFee();
             Create();
             Inputs();
-            await Outputs();
+            Outputs();
             Sign();
             await Broadcast();
             Cleanup();
         }
 
-        private long _baseFee;
+        /// <summary>
+        /// The network fee rate. Nodes will not relay a transaction that pays less than 1 satoshi per byte
+        /// </summary>
+        private const long SatsPerByte = 1;
+
+        /// <summary>
+        /// The smallest amount an output can hold. Nodes will not relay a transaction with an
+        /// output that would cost more to spend than it is worth
+        /// </summary>
+        private const long DustSats = 546;
+
+        /// <summary>
+        /// The size of an input that spends one of this wallet's utxos. The signature
+        /// varies by a byte or two, so this is the largest it can be
+        /// </summary>
+        private const int InputBytes = 148;
+
+        /// <summary>
+        /// The size of an output that pays to a public key hash, such as the change output
+        /// </summary>
+        private const int P2pkhOutputBytes = 34;
+
         private long _totalFee;
         private long _sendSats;
         private long _devDonation;
@@ -135,6 +155,7 @@ namespace BitcoinCash.Models
         private BitcoinSecret? _secret;
         private BitcoinAddress? _address;
         private List<Send>? _sends;
+        private List<long> _sendAmounts = [];
         private Transaction? _transaction;
 
         private readonly Network _network = Networks.Mainnet;
@@ -150,16 +171,68 @@ namespace BitcoinCash.Models
             }
         }
 
-        private async Task SetBaseFee()
+        /// <summary>
+        /// The fee for a transaction of the given shape, at 1 satoshi per byte
+        /// </summary>
+        /// <param name="inputCount">The number of utxos being spent</param>
+        /// <param name="outputBytes">The combined size of every output</param>
+        private static long GetFee(int inputCount, long outputBytes)
         {
-            if (_bchValue == null)
-                throw new Exception("Unable to calculate base fee"); ;
+            // version (4), locktime (4) and the input and output counts, which take one byte
+            // each but grow to three once there are 253 or more, so allow for the larger size
+            const int overheadBytes = 14;
 
-            var baseFeeInUSD = (decimal)0.001;
+            return (overheadBytes + ((long)inputCount * InputBytes) + outputBytes) * SatsPerByte;
+        }
 
-            var bchValueInUSD = await GetFiatValue(Currency.USDollar);
+        /// <summary>
+        /// The size of an output on the wire
+        /// </summary>
+        private static int GetOutputBytes(Script scriptPubKey, TokenData? token = null)
+        {
+            var writer = new BitcoinWriter();
 
-            _baseFee = (long)(baseFeeInUSD / bchValueInUSD * Constants.SatoshiMultiplier);
+            new TxOut(new Money(0, MoneyUnit.Satoshi), scriptPubKey, token).WriteTo(writer);
+
+            return writer.ToBytes().Length;
+        }
+
+        /// <summary>
+        /// The combined size of the outputs that pay the recipients and the dev donation
+        /// </summary>
+        private long GetSendOutputBytes()
+        {
+            long bytes = _sends!.Sum(s => GetOutputBytes(BitcoinAddress.Create(GetCashAddr(s.To), _network).ScriptPubKey));
+
+            if (_donateToDev)
+                bytes += P2pkhOutputBytes;
+
+            return bytes;
+        }
+
+        /// <summary>
+        /// Set the fee, given what the inputs hold beyond the amounts being sent. Whatever is
+        /// left after the fee becomes change, unless it is too small to be an output, in which
+        /// case it is left to the miner
+        /// </summary>
+        /// <param name="available">The satoshis held by the inputs, less everything paid to outputs other than change</param>
+        /// <param name="outputBytes">The combined size of every output other than change</param>
+        /// <returns>The amount of the change output, or 0 if there is none</returns>
+        private long SetFeeAndGetChange(long available, long outputBytes)
+        {
+            var feeWithChange = GetFee(_utxos!.Count, outputBytes + P2pkhOutputBytes);
+
+            if (available - feeWithChange >= DustSats)
+            {
+                _totalFee = feeWithChange;
+                return available - feeWithChange;
+            }
+
+            if (available < GetFee(_utxos.Count, outputBytes))
+                throw new Exception("Insufficient funds");
+
+            _totalFee = available;
+            return 0;
         }
 
         private async Task SetSendSats()
@@ -171,15 +244,24 @@ namespace BitcoinCash.Models
             }
 
             _sendSats = 0;
+            _sendAmounts = [];
 
             foreach (var send in _sends!)
-                _sendSats += await GetSendSatsAmount(send);
+            {
+                var sats = await GetSendSatsAmount(send);
+
+                if (sats < DustSats)
+                    throw new Exception($"Send amount is too small. The network will not relay a send of less than {DustSats} satoshis");
+
+                _sendAmounts.Add(sats);
+                _sendSats += sats;
+            }
         }
 
         private void SetDevDonation()
         {
             _devDonation = (long)(_donateToDev ? _sendSats * 0.001 : 0);
-            if (_devDonation < _baseFee * 10)
+            if (_devDonation < DustSats)
                 _devDonation = 0;
 
             _donateToDev = _devDonation > 0;
@@ -207,31 +289,31 @@ namespace BitcoinCash.Models
 
             _utxos = [];
 
-            var totalSend = _sendSats + _devDonation + (_sends!.Count * _baseFee) + _baseFee;
-
-            if (_donateToDev)
-                totalSend += _baseFee;
+            var outputBytes = GetSendOutputBytes() + P2pkhOutputBytes;
 
             foreach (var utxo in _bchUtxos!.OrderBy(u => u.height <= 0).ThenBy(u => Math.Abs(u.height)))
             {
-                if (_utxos.Sum(u => u.value) >= totalSend)
+                if (_utxos.Sum(u => u.value) >= _sendSats + _devDonation + GetFee(_utxos.Count, outputBytes))
                     break;
 
                 _utxos.Add(utxo);
-                totalSend += _baseFee;
             }
-
-            if (_utxos.Sum(u => u.value) < totalSend)
-                throw new Exception("Insufficient funds");
         }
 
         private void SetTotalFee()
         {
-            var ioCount = _utxos!.Count + _sends!.Count + (_donateToDev ? 1 : 0) + (_sendAll ? 0 : 1);
-            _totalFee = _baseFee * ioCount;
-
             if (_sendAll)
+            {
+                _totalFee = GetFee(_utxos!.Count, GetSendOutputBytes());
                 _sendSats -= _totalFee;
+
+                if (_sendSats < DustSats)
+                    throw new Exception("Insufficient funds");
+
+                return;
+            }
+
+            SetFeeAndGetChange(_utxos!.Sum(u => u.value) - _sendSats - _devDonation, GetSendOutputBytes());
         }
 
         private void Create()
@@ -252,7 +334,7 @@ namespace BitcoinCash.Models
             }
         }
 
-        private async Task Outputs()
+        private void Outputs()
         {
             var devAddress = BitcoinAddress.Create(Constants.DevAddress, _network);
 
@@ -266,15 +348,16 @@ namespace BitcoinCash.Models
             var minerMoney = new Money(_totalFee, MoneyUnit.Satoshi);
             var changeMoney = inputMoney - sendMoney - devMoney - minerMoney;
 
-            foreach(var send in _sends!)
+            for (var i = 0; i < _sends!.Count; i++)
             {
-                var toAddress = BitcoinAddress.Create(GetCashAddr(send.To), _network);
-                var toMoney = new Money(_sendAll ? _sendSats : await GetSendSatsAmount(send), MoneyUnit.Satoshi);
+                var toAddress = BitcoinAddress.Create(GetCashAddr(_sends[i].To), _network);
+
+                var toMoney = new Money(_sendAll ? _sendSats : _sendAmounts[i], MoneyUnit.Satoshi);
 
                 _transaction!.Outputs.Add(toMoney, toAddress!.ScriptPubKey);
             }
 
-            if (changeMoney.Satoshi > _baseFee)
+            if (changeMoney.Satoshi > 0)
             {
                 _changeIndex = (uint)_transaction!.Outputs.Count;
                 _transaction!.Outputs.Add(changeMoney, _address!.ScriptPubKey);
@@ -292,7 +375,7 @@ namespace BitcoinCash.Models
             {
                 var txInId = uint256.Parse(utxo.tx_hash!);
                 var txAmount = new Money(utxo.value, MoneyUnit.Satoshi);
-                var inCoin = new Coin(txInId, utxo.tx_pos, txAmount, _address!.ScriptPubKey);
+                var inCoin = new Coin(txInId, utxo.tx_pos, txAmount, _address!.ScriptPubKey, GetTokenData(utxo));
                 coins.Add(inCoin);
             }
 

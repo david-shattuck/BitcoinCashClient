@@ -48,7 +48,7 @@ namespace BitcoinCash.API.Services
                         Name = bcmr?.Name,
                         Category = g.Key,
                         Balance = g.Sum(u => u.token_data!.amount),
-                        DecimalPlaces = bcmr?.Token?.Decimals ?? 0
+                        DecimalPlaces = bcmr == null ? null : bcmr.Token?.Decimals ?? 0
                     };
                 })
                 .ToList();

@@ -21,18 +21,23 @@ namespace BitcoinCash.Models
         public long Balance { get; set; }
 
         /// <summary>
-        /// The number of decimal places the token is divided into, from its BCMR metadata (0 if no metadata was found)
+        /// The number of decimal places the token is divided into, from its BCMR metadata. 0 if the token has
+        /// no metadata, and null if the metadata could not be fetched
         /// </summary>
-        public int DecimalPlaces { get; set; }
+        public int? DecimalPlaces { get; set; }
 
         /// <summary>
-        /// The human-readable balance: Balance shifted by DecimalPlaces (e.g. a Balance of 12345 with 2 decimal places is 123.45)
+        /// The human-readable balance: Balance shifted by DecimalPlaces (e.g. a Balance of 12345 with 2 decimal places is 123.45).
+        /// Null if DecimalPlaces is unknown
         /// </summary>
-        public decimal DisplayBalance
+        public decimal? DisplayBalance
         {
             get
             {
-                var places = Math.Clamp(DecimalPlaces, 0, 28);
+                if (DecimalPlaces == null)
+                    return null;
+
+                var places = Math.Clamp(DecimalPlaces.Value, 0, 28);
 
                 decimal divisor = 1;
                 for (var i = 0; i < places; i++)

@@ -63,6 +63,26 @@ Send the entire wallet balance to the specified address.
 await wallet.SendAll("<destination-address>");
 ```
 
+### Send CashTokens
+
+Send fungible CashTokens to a token-aware address. The amount is in display units, the same units as `FungibleToken.DisplayBalance`.
+
+```csharp
+// send 5 ParyonUSD coins to the destination address
+await wallet.Send("<destination-address>", 5m, CashTokens.ParyonUSD);
+
+// send the wallet's entire balance of ParyonUSD
+await wallet.SendAll("<destination-address>", CashTokens.ParyonUSD);
+
+// send ParyonUSD to many addresses in a single transaction
+var sends = new List<Send>
+{
+    new() { To = "<destination-address-1>", Amount = 5m },
+    new() { To = "<destination-address-2>", Amount = 2.5m },
+};
+await wallet.SendToMany(sends, CashTokens.ParyonUSD);
+```
+
 ### Get existing read-only wallet
 
 Use a public address to get a read-only wallet.
@@ -83,6 +103,8 @@ For a detailed explanation of the code, please see [this tutorial](https://read.
 ### 4.1
 
 - Get fungible token balances
+- Send fungible tokens
+- Improved fee calculation
 
 ### 4.0
 

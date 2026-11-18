@@ -60,6 +60,42 @@ Display("wallet after send-to-many", wallet);
 await wallet.SendAll(sampleAddress);
 Display("wallet after send all", wallet);
 
+// send fungible CashTokens (if the sample wallet holds any)
+// tokens can only be sent to a token-aware address, and the wallet needs a little BCH to pay the fee
+// to add tokens to sample wallet, send here: bitcoincash:zrkvgur05slhujutthx04mzc0mc483p7lqlh8xdnl2
+var token = wallet.FungibleTokens?.FirstOrDefault();
+if (token != null)
+{
+    var sampleTokenAddress = Constants.DevTokenAddress;
+
+    // send 1 token (amounts are in display units, like token.DisplayBalance)
+    if (token.DisplayBalance > 1)
+    {
+        await wallet.Send(sampleTokenAddress, 1m, token.Category!);
+        Display("wallet after token send", wallet);
+    }
+
+    // send 1 token each to many addresses in a single transaction
+    if (token.DisplayBalance > 2)
+    {
+        var tokenSends = new List<Send>
+        {
+            new() { To = sampleTokenAddress, Amount = 1m },
+            new() { To = sampleTokenAddress, Amount = 1m },
+        };
+
+        await wallet.SendToMany(tokenSends, token.Category!);
+        Display("wallet after token send-to-many", wallet);
+    }
+
+    // send the entire balance of the token
+    await wallet.SendAll(sampleTokenAddress, token.Category!);
+    Display("wallet after token send all", wallet);
+}
+
+// send a specific token using built-in library constant for token id (category)
+await wallet.Send(Constants.DevTokenAddress, 5m, CashTokens.AFifthOfGaming);
+
 // get read-only wallet by public address
 var samplePublicAddress = Constants.DevAddress;
 var readOnlyWallet = await client.GetWalletByAddress(samplePublicAddress);

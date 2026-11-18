@@ -93,6 +93,64 @@ namespace BitcoinCash.Core
     }
 
     /// <summary>
+    /// The fungible CashTokens carried by an output
+    /// </summary>
+    public class TokenData
+    {
+        /// <summary>
+        /// The byte that marks the start of token data in an output
+        /// </summary>
+        public const byte PrefixByte = 0xef;
+
+        /// <summary>
+        /// The bit of the token bitfield that says a fungible amount follows
+        /// </summary>
+        public const byte HasAmount = 0x10;
+
+        /// <summary>
+        /// Describe the fungible tokens carried by an output
+        /// </summary>
+        /// <param name="category">The token category (token id)</param>
+        /// <param name="amount">The number of fungible tokens, in base units</param>
+        /// <exception cref="ArgumentOutOfRangeException">The amount is not positive</exception>
+        public TokenData(uint256 category, long amount)
+        {
+            ArgumentNullException.ThrowIfNull(category);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(amount);
+
+            Category = category;
+            Amount = amount;
+        }
+
+        /// <summary>
+        /// The token category (token id)
+        /// </summary>
+        public uint256 Category { get; }
+
+        /// <summary>
+        /// The number of fungible tokens, in base units
+        /// </summary>
+        public long Amount { get; }
+
+        /// <summary>
+        /// The token prefix as it appears on the wire: the prefix byte, the category,
+        /// the bitfield and the amount
+        /// </summary>
+        /// <returns>The encoded token prefix</returns>
+        public byte[] ToBytes()
+        {
+            var writer = new BitcoinWriter();
+
+            writer.Write(PrefixByte);
+            writer.Write(Category);
+            writer.Write(HasAmount);
+            writer.WriteVarInt((ulong)Amount);
+
+            return writer.ToBytes();
+        }
+    }
+
+    /// <summary>
     /// An output of a transaction, which locks an amount behind a script
     /// </summary>
     public class TxOut
@@ -102,10 +160,12 @@ namespace BitcoinCash.Core
         /// </summary>
         /// <param name="value">The amount to lock</param>
         /// <param name="scriptPubKey">The script that must be satisfied to spend it</param>
-        public TxOut(Money value, Script scriptPubKey)
+        /// <param name="token">The CashTokens the output carries, or null if it carries none</param>
+        public TxOut(Money value, Script scriptPubKey, TokenData? token = null)
         {
             Value = value;
             ScriptPubKey = scriptPubKey;
+            Token = token;
         }
 
         /// <summary>
@@ -119,13 +179,26 @@ namespace BitcoinCash.Core
         public Script ScriptPubKey { get; set; }
 
         /// <summary>
-        /// Write this output in the wire format
+        /// The CashTokens this output carries, or null if it carries none
+        /// </summary>
+        public TokenData? Token { get; set; }
+
+        /// <summary>
+        /// Write this output in the wire format. Token data shares the script's length
+        /// prefix, so that nodes unaware of CashTokens still parse the output
         /// </summary>
         /// <param name="writer">The writer to append to</param>
         public void WriteTo(BitcoinWriter writer)
         {
             writer.WriteInt64(Value.Satoshi);
-            writer.Write(ScriptPubKey);
+
+            if (Token == null)
+            {
+                writer.Write(ScriptPubKey);
+                return;
+            }
+
+            writer.WriteVarBytes([.. Token.ToBytes(), .. ScriptPubKey.ToBytes()]);
         }
     }
 
@@ -155,6 +228,22 @@ namespace BitcoinCash.Core
 
             return output;
         }
+
+        /// <summary>
+        /// Append an output that carries CashTokens
+        /// </summary>
+        /// <param name="value">The amount to lock</param>
+        /// <param name="scriptPubKey">The script that must be satisfied to spend it</param>
+        /// <param name="token">The CashTokens the output carries</param>
+        /// <returns>The output that was added</returns>
+        public TxOut Add(Money value, Script scriptPubKey, TokenData token)
+        {
+            var output = new TxOut(value, scriptPubKey, token);
+
+            Add(output);
+
+            return output;
+        }
     }
 
     /// <summary>
@@ -169,10 +258,11 @@ namespace BitcoinCash.Core
         /// <param name="fromOutputIndex">The index of the output within that transaction</param>
         /// <param name="amount">The amount the output holds</param>
         /// <param name="scriptPubKey">The script that locks the output</param>
-        public Coin(uint256 fromTxHash, uint fromOutputIndex, Money amount, Script scriptPubKey)
+        /// <param name="token">The CashTokens the output carries, or null if it carries none</param>
+        public Coin(uint256 fromTxHash, uint fromOutputIndex, Money amount, Script scriptPubKey, TokenData? token = null)
         {
             Outpoint = new OutPoint(fromTxHash, fromOutputIndex);
-            TxOut = new TxOut(amount, scriptPubKey);
+            TxOut = new TxOut(amount, scriptPubKey, token);
         }
 
         /// <summary>
@@ -194,6 +284,11 @@ namespace BitcoinCash.Core
         /// The script that locks the output
         /// </summary>
         public Script ScriptPubKey => TxOut.ScriptPubKey;
+
+        /// <summary>
+        /// The CashTokens the output carries, or null if it carries none
+        /// </summary>
+        public TokenData? Token => TxOut.Token;
     }
 
     /// <summary>
@@ -322,7 +417,7 @@ namespace BitcoinCash.Core
                 if (!byOutpoint.TryGetValue(input.PrevOut!.ToString(), out var coin))
                     throw new InvalidOperationException($"No coin was supplied for input {input.PrevOut}");
 
-                var hash = GetSignatureHash(coin.ScriptPubKey, index, hashType, coin.Amount);
+                var hash = GetSignatureHash(coin.ScriptPubKey, index, hashType, coin.Amount, coin.Token);
 
                 byte[] signature = [.. secret.PrivateKey.Sign(hash).ToDER(), (byte)hashType];
 
@@ -337,8 +432,9 @@ namespace BitcoinCash.Core
         /// <param name="index">The index of the input being signed</param>
         /// <param name="hashType">The hash type, which must carry the fork id flag</param>
         /// <param name="amount">The amount held by the output being spent</param>
+        /// <param name="token">The CashTokens held by the output being spent, or null if it holds none</param>
         /// <returns>The hash to sign</returns>
-        public uint256 GetSignatureHash(Script scriptCode, int index, uint hashType, Money amount)
+        public uint256 GetSignatureHash(Script scriptCode, int index, uint hashType, Money amount, TokenData? token = null)
         {
             var writer = new BitcoinWriter();
 
@@ -346,6 +442,12 @@ namespace BitcoinCash.Core
             writer.Write(HashPrevOuts());
             writer.Write(HashSequence());
             Inputs[index].PrevOut!.WriteTo(writer);
+
+            // The CashTokens upgrade commits to the tokens being spent by placing their
+            // prefix immediately before the script
+            if (token != null)
+                writer.Write(token.ToBytes());
+
             writer.Write(scriptCode);
             writer.WriteInt64(amount.Satoshi);
             writer.WriteUInt32(Inputs[index].Sequence);
