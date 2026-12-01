@@ -100,6 +100,10 @@ For a detailed explanation of the code, please see [this tutorial](https://read.
 
 ## Version History
 
+### 4.2
+
+- .NET 11 and C# 15
+
 ### 4.1
 
 - Get fungible token balances
