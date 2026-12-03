@@ -62,9 +62,24 @@ namespace BitcoinCash.API.Services
             return categories.Zip(bcmrs).ToDictionary(p => p.First, p => p.Second);
         }
 
+        // utxos that also hold an NFT are left out, because a token send will not spend them
         private static IEnumerable<utxo> FungibleTokenUtxos(IEnumerable<utxo> utxos) =>
-            utxos.Where(u => u.token_data?.amount > 0 && !string.IsNullOrEmpty(u.token_data.category));
+            utxos.Where(u => u.token_data?.amount > 0 && u.token_data.nft == null && !string.IsNullOrEmpty(u.token_data.category));
 
         public async Task<List<KeyValuePair<string, long>>?> GetWalletBalances(List<string> addresses) => await _blockChairClient.GetWalletBalances(addresses);
+
+        public async Task<List<KeyValuePair<string, long>>?> GetTokenBalances(List<string> addresses, string tokenId)
+        {
+            var utxos = await _fulcrumClient.GetTokenUtxos(addresses);
+
+            if (utxos == null)
+                return null;
+
+            return FungibleTokenUtxos(utxos)
+                .Where(u => string.Equals(u.token_data!.category, tokenId, StringComparison.OrdinalIgnoreCase))
+                .GroupBy(u => u.address!)
+                .Select(g => new KeyValuePair<string, long>(g.Key, g.Sum(u => u.token_data!.amount)))
+                .ToList();
+        }
     }
 }

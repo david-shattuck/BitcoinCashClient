@@ -5,8 +5,8 @@ namespace BitcoinCash.API.DAL.Contexts
 {
     public class BchApiContext(DbContextOptions<BchApiContext> options) : DbContext(options)
     {
-        public DbSet<BchTransaction> BchTransaction { get; set; }
-        public DbSet<Key> Key { get; set; }
+        public DbSet<BchTransaction> BchTransaction => Set<BchTransaction>();
+        public DbSet<Key> Key => Set<Key>();
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

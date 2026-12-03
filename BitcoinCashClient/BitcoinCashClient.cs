@@ -12,7 +12,8 @@ namespace BitcoinCash
     {
         private string? _defaultCurrency;
         private string? _apiKey;
-        private readonly Network _network = Networks.Mainnet;        
+        private readonly Network _network = Networks.Mainnet;
+        private const int MaxTokenBalanceAddresses = 100;
 
         /// <summary>
         /// Instantiate BchClient with default options
@@ -150,7 +151,44 @@ namespace BitcoinCash
 
             var balances = await ApiClient.GetWalletBalances(addresses, _apiKey!);
 
-            return balances.Select(b => new KeyValuePair<string, long>(GetCashAddr(b.Key), b.Value)).ToList();
+            return [.. balances.Select(b => new KeyValuePair<string, long>(GetCashAddr(b.Key), b.Value))];
+        }
+
+        /// <summary>
+        /// Get the current balances of one fungible CashToken for all addresses in the provided list that hold it.
+        /// Tokens held by a utxo that also holds an NFT are not counted, because they cannot (yet) be sent by this library.
+        /// Uses one API key request for every 10 addresses checked, rounded up
+        /// </summary>
+        /// <param name="addresses">The list of addresses to be checked (limit 100). Standard and token-aware addresses are both accepted</param>
+        /// <param name="tokenId">The token category (token id) in hex, as found in FungibleToken.Category</param>
+        /// <returns>A list that includes every address that holds the token, in token-aware CashAddr format, along with its balance
+        /// in base units (not adjusted for decimal places, the same units as FungibleToken.Balance)</returns>
+        /// <exception cref="FormatException">One of the addresses is not a valid BCH address</exception>
+        /// <exception cref="ArgumentException">More than 100 different addresses were provided</exception>
+        public async Task<List<KeyValuePair<string, long>>> GetTokenBalances(List<string> addresses, string tokenId)
+        {
+            if (addresses.Count == 0)
+                return [];
+
+            if (!IsApiKeySet())
+                throw new Exception("Missing API Key. Call GetApiKey() to get one.");
+
+            var cashAddrs = addresses.Select(a =>
+            {
+                var address = GetCashAddr(a);
+
+                if (address == string.Empty)
+                    throw new FormatException($"Invalid BCH address: {a}");
+
+                return address;
+            }).Distinct().ToList();
+
+            if (cashAddrs.Count > MaxTokenBalanceAddresses)
+                throw new ArgumentException($"No more than {MaxTokenBalanceAddresses} addresses can be checked at a time", nameof(addresses));
+
+            var balances = await ApiClient.GetTokenBalances(cashAddrs, tokenId, _apiKey!);
+
+            return [.. balances.Select(b => new KeyValuePair<string, long>(_network.GetTokenAddress(b.Key).ToString(), b.Value))];
         }
 
         /// <summary>

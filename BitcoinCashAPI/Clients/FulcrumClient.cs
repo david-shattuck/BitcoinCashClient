@@ -42,9 +42,13 @@ namespace BitcoinCash.API.Clients
 
         private bool IsConnected => _tcpClient?.Connected == true && _stream != null;
 
-        public async Task<List<utxo>?> GetUtxos(List<string> addresses)
+        public Task<List<utxo>?> GetUtxos(List<string> addresses) => GetUtxos(addresses, "include_tokens");
+
+        public Task<List<utxo>?> GetTokenUtxos(List<string> addresses) => GetUtxos(addresses, "tokens_only");
+
+        private async Task<List<utxo>?> GetUtxos(List<string> addresses, string tokenFilter)
         {
-            var results = await Task.WhenAll(addresses.Distinct().Select(GetUtxos));
+            var results = await Task.WhenAll(addresses.Distinct().Select(a => GetUtxos(a, tokenFilter)));
 
             if (results.Any(r => r == null))
                 return null;
@@ -52,7 +56,7 @@ namespace BitcoinCash.API.Clients
             return [.. results.SelectMany(r => r!)];
         }
 
-        private async Task<List<utxo>?> GetUtxos(string address)
+        private async Task<List<utxo>?> GetUtxos(string address, string tokenFilter)
         {
             if (string.IsNullOrWhiteSpace(address))
                 return null;
@@ -61,7 +65,7 @@ namespace BitcoinCash.API.Clients
 
             try
             {
-                var response = await Request("blockchain.address.listunspent", [cashAddr, "include_tokens"]);
+                var response = await Request("blockchain.address.listunspent", [cashAddr, tokenFilter]);
 
                 if (response?["error"] is JObject error)
                 {

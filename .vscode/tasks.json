@@ -14,6 +14,51 @@
             "problemMatcher": "$msCompile"
         },
         {
+            "label": "build-sample",
+            "command": "dotnet",
+            "type": "process",
+            "args": [
+                "build",
+                "${workspaceFolder}/SampleCode/SampleCode.csproj",
+                "/property:GenerateFullPaths=true",
+                "/consoleloggerparameters:NoSummary;ForceNoAlign"
+            ],
+            "problemMatcher": "$msCompile"
+        },
+        {
+            // blocks until the API accepts connections (fails after 90s)
+            "label": "wait-for-api",
+            "type": "shell",
+            "command": "timeout 90 bash -c 'until (echo > /dev/tcp/localhost/7035) 2>/dev/null; do sleep 0.5; done' || { echo 'API did not start listening on localhost:7035 within 90s'; exit 1; }",
+            // the same wait for Windows, where bash is not available (linux and mac use the command above)
+            "windows": {
+                "command": "$deadline = (Get-Date).AddSeconds(90); while ((Get-Date) -lt $deadline) { try { (New-Object Net.Sockets.TcpClient('localhost', 7035)).Close(); exit 0 } catch { Start-Sleep -Milliseconds 500 } }; Write-Host 'API did not start listening on localhost:7035 within 90s'; exit 1",
+                "options": {
+                    "shell": {
+                        "executable": "powershell.exe",
+                        "args": [
+                            "-NoProfile",
+                            "-Command"
+                        ]
+                    }
+                }
+            },
+            "presentation": {
+                "reveal": "silent"
+            },
+            "problemMatcher": []
+        },
+        {
+            // waiting first also keeps this build from racing the API build on shared projects
+            "label": "wait-for-api-then-build-sample",
+            "dependsOrder": "sequence",
+            "dependsOn": [
+                "wait-for-api",
+                "build-sample"
+            ],
+            "problemMatcher": []
+        },
+        {
             "label": "publish",
             "command": "dotnet",
             "type": "process",

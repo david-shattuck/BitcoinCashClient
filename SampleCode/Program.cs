@@ -256,6 +256,19 @@ var balances = await client.GetWalletBalances(addresses);
 
 Display("balances", balances);
 
+// check the token balances of many wallets
+var tokenAddresses = new List<string> {
+    "bitcoincash:zz4smcfq84p8fqdjgla2pdp5470afx37aq6a8n4mdk",
+    "bitcoincash:zryn24qv276duut77ga4n628s5tdzns4wyc96gags5",
+    "bitcoincash:zrqqfy507sw5njrynuyclh0qfrvy4ljl3uc8ak0gfk",
+    "bitcoincash:zrkrufydw43h4tnx8xh0lsxfn5jy5r8upvwqlc7t9x",
+    "bitcoincash:zp3a2tvayn5dr7kdy85cc4ek85tud0aeaq6j3ac3fq"
+};
+
+var tokenBalances = await client.GetTokenBalances(tokenAddresses, CashTokens.ParyonUSD);
+
+Display("token balances", tokenBalances);
+
 Console.ReadLine();
 
 static void Display(string name, object obj)

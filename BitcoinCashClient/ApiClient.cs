@@ -68,6 +68,28 @@ namespace BitcoinCash.Client
         }
 
         /// <summary>
+        /// Get current balances of one fungible CashToken held by specified wallets
+        /// </summary>
+        /// <param name="addresses">Public addresses of wallets to lookup (no more than 100)</param>
+        /// <param name="tokenId">The token category (token id) in hex</param>
+        /// <param name="key">The api key secret</param>
+        /// <returns>A list of addresses with their current token balances in base units. Wallets that hold none of the token will not be included.</returns>
+        public static async Task<List<KeyValuePair<string, long>>> GetTokenBalances(List<string> addresses, string tokenId, string key)
+        {
+            var addrs = string.Join(",", addresses);
+
+            var url = $"{Constants.ApiUrl}/wallet/gettokenbalances?key={key}";
+
+            var data = new List<KeyValuePair<string, string>>
+            {
+                new("addresses", addrs),
+                new("tokenId", tokenId)
+            };
+
+            return await PostToApi<List<KeyValuePair<string, long>>>(url, data);
+        }
+
+        /// <summary>
         /// Get the list of tx hashes from provided list that exist in the blockchain or mempool
         /// </summary>
         /// <param name="hashes">The list of transaction hashes to be checked</param>

@@ -8,7 +8,7 @@
         /// <summary>
         /// A valid BCH address - the recipient of this send
         /// </summary>
-        public string To { get; set; }
+        public required string To { get; set; }
 
         /// <summary>
         /// The amount to send

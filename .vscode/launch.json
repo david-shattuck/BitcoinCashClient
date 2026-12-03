@@ -1,11 +1,11 @@
 {
-    // Use IntelliSense to learn about possible attributes.
-    // Hover to view descriptions of existing attributes.
-    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    // Pick the F5 target in the Run and Debug dropdown:
+    //   "API (Swagger)"     - launches the API and opens swagger
+    //   "API + Sample Code" - launches the API, waits for it to listen, then runs SampleCode
     "version": "0.2.0",
     "configurations": [
         {
-            "name": ".NET Core Launch (web)",
+            "name": "API (Swagger)",
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build",
@@ -27,9 +27,52 @@
             }
         },
         {
+            // used by the "API + Sample Code" compound; same as above without opening swagger
+            "name": "API (no browser)",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build",
+            "program": "${workspaceFolder}/BitcoinCashAPI/bin/Debug/net11.0/BitcoinCash.API.dll",
+            "args": [],
+            "cwd": "${workspaceFolder}/BitcoinCashAPI",
+            "stopAtEntry": false,
+            "env": {
+                "ASPNETCORE_ENVIRONMENT": "Development",
+                "ASPNETCORE_URLS": "https://localhost:7035;http://localhost:5035"
+            },
+            "presentation": {
+                "hidden": true
+            }
+        },
+        {
+            // used by the "API + Sample Code" compound; its preLaunchTask waits for the API first
+            "name": "Sample Code",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "wait-for-api-then-build-sample",
+            "program": "${workspaceFolder}/SampleCode/bin/Debug/net11.0/SampleCode.dll",
+            "args": [],
+            "cwd": "${workspaceFolder}/SampleCode",
+            "stopAtEntry": false,
+            "console": "internalConsole",
+            "presentation": {
+                "hidden": true
+            }
+        },
+        {
             "name": ".NET Core Attach",
             "type": "coreclr",
             "request": "attach"
+        }
+    ],
+    "compounds": [
+        {
+            "name": "API + Sample Code",
+            "configurations": [
+                "API (no browser)",
+                "Sample Code"
+            ],
+            "stopAll": true
         }
     ]
 }

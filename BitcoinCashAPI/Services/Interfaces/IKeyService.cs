@@ -7,6 +7,7 @@ namespace BitcoinCash.API.Services.Interfaces
         Key Get();
         Key? Get(string secret);
         bool IsValid(string secret);
+        bool IsValid(string secret, int calls);
         bool CanGet();
         Task CheckForPayments();
     }

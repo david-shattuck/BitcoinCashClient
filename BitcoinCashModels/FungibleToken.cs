@@ -16,7 +16,8 @@ namespace BitcoinCash.Models
         public string? Category { get; set; }
 
         /// <summary>
-        /// The total number of fungible tokens of this category held by the wallet, in base units (not adjusted for decimal places)
+        /// The total number of fungible tokens of this category held by the wallet, in base units (not adjusted for decimal places).
+        /// Tokens held by a utxo that also holds an NFT are not counted, because they cannot (yet) be sent by this library
         /// </summary>
         public long Balance { get; set; }
 

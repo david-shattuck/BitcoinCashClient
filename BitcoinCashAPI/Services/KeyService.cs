@@ -43,7 +43,9 @@ namespace BitcoinCash.API.Services
 
         public Key? Get(string secret) => _keyRepository.Get(secret);
 
-        public bool IsValid(string secret)
+        public bool IsValid(string secret) => IsValid(secret, 1);
+
+        public bool IsValid(string secret, int calls)
         {
             if (!_cache.TryGetValue(CacheKeys.InvalidSecrets, out List<string>? invalidSecrets))
                 invalidSecrets = [];
@@ -60,7 +62,10 @@ namespace BitcoinCash.API.Services
                 return false;
             }
 
-            _keyRepository.UpdateCallsBySecret(secret, -1);
+            if (key.RemainingCalls < calls)
+                return false;
+
+            _keyRepository.UpdateCallsBySecret(secret, -calls);
             return true;
         }
 

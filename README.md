@@ -65,7 +65,7 @@ await wallet.SendAll("<destination-address>");
 
 ### Send CashTokens
 
-Send fungible CashTokens to a token-aware address. The amount is in display units, the same units as `FungibleToken.DisplayBalance`.
+Send fungible CashTokens to a token-aware address.
 
 ```csharp
 // send 5 ParyonUSD coins to the destination address
@@ -92,6 +92,26 @@ var publicAddress = "<any-valid-bch-address>";
 var wallet = await client.GetWalletByAddress(publicAddress);
 ```
 
+### Check BCH balances of many addresses
+
+Get the BCH balances (in sats) of many wallets.
+
+```csharp
+var addresses = new List<string> { "<address-1>", "<address-2>", "<address-3>" };
+var balances = await client.GetWalletBalances(addresses);
+```
+
+### Check token balances of many addresses
+
+Check the balance of a given fungible CashToken (in base units) of many wallets.
+Up to 100 addresses can be checked at a time, using one request for every 10 addresses (rounded up).
+Addresses are returned in token-aware format, whichever format they were provided in.
+
+```csharp
+var addresses = new List<string> { "<address-1>", "<address-2>", "<address-3>" };
+var tokenBalances = await client.GetTokenBalances(addresses, CashTokens.ParyonUSD);
+```
+
 ## Links
 
 Please view [the sample project](https://github.com/david-shattuck/BitcoinCashClient/blob/main/SampleCode/Program.cs) for simple live examples.
@@ -103,6 +123,7 @@ For a detailed explanation of the code, please see [this tutorial](https://read.
 ### 4.2
 
 - .NET 11 and C# 15
+- Mass token balance check
 
 ### 4.1
 
